@@ -1,6 +1,6 @@
 ---
 title: 자격증 취득 및 준비 현황
-date: 2026-12-05 21:30:00 +0900
+date: 2026-12-05
 categories: [Career]
 tags: [Certification, 자격증]
 ---
