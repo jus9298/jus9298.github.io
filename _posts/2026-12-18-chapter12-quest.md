@@ -154,3 +154,152 @@ def main():
         node.destroy_node()
         rclpy.try_shutdown()
 ~~~
+
+---
+
+~~~bash
+cd ~/Download/CH12_Jazzy_Lab_WS/ch12_ws
+
+source /opt/ros/jazzy/setup.bash
+
+colcon build
+
+#결과
+# Starting >>> my_interfaces
+# Finished <<< my_interfaces [8.70s]                     
+# Starting >>> ch12_basic
+# Starting >>> ch12_control
+# Starting >>> ch12_warehouse
+# Finished <<< ch12_basic [1.19s]                                                
+# Finished <<< ch12_control [1.19s]
+# Finished <<< ch12_warehouse [1.20s]
+
+# Summary: 4 packages finished [10.0s]
+
+source install/local_setup.bash
+
+ros2 pkg prefix my_interfaces
+
+ros2 interface show my_interfaces/msg/RangeSample
+
+#변경사항 비교해보기
+
+#package.xml비교
+w307@w307-Legion-Pro-5-16IAX10:~/Downloads/CH12_Jazzy_Lab_WS_1/ch12_ws$ diff -u ~/Downloads/CH12_Jazzy_Lab_WS/ch12_ws/src/my_interfaces/package.xml src/my_interfaces/package.xml
+# --- /home/w307/Downloads/CH12_Jazzy_Lab_WS/ch12_ws/src/my_interfaces/package.xml2026-12-17 06:32:58.000000000 +0900
+# +++ src/my_interfaces/package.xml	2026-12-18 16:58:52.478324293 +0900
+# @@ -9,6 +9,7 @@
+#    <buildtool_depend>rosidl_default_generators</buildtool_depend>
+#    <depend>geometry_msgs</depend>
+#    <depend>std_msgs</depend>
+# +  <depend>sensor_msgs</depend>
+#    <depend>action_msgs</depend>
+#    <depend>service_msgs</depend>
+#    <exec_depend>rosidl_default_runtime</exec_depend>
+
+#CMakeLists.txt비교
+w307@w307-Legion-Pro-5-16IAX10:~/Downloads/CH12_Jazzy_Lab_WS_1/ch12_ws$ diff -u ~/Downloads/CH12_Jazzy_Lab_WS/ch12_ws/src/my_interfaces/CMakeLists.txt src/my_interfaces/CMakeLists.txt
+# --- /home/w307/Downloads/CH12_Jazzy_Lab_WS/ch12_ws/src/my_interfaces/CMakeLists.txt	2026-12-17 06:32:58.000000000 +0900
+# +++ src/my_interfaces/CMakeLists.txt	2026-12-18 17:00:55.339508208 +0900
+# @@ -4,6 +4,7 @@
+#  find_package(rosidl_default_generators REQUIRED)
+#  find_package(geometry_msgs REQUIRED)
+#  find_package(std_msgs REQUIRED)
+# +find_package(sensor_msgs REQUIRED)
+#  find_package(service_msgs REQUIRED)
+#  find_package(action_msgs REQUIRED)
+ 
+# @@ -17,7 +18,7 @@
+#    "msg/BoxArray.msg"
+#    "srv/FindBox.srv"
+#    "action/CarryBox.action"
+# -  DEPENDENCIES geometry_msgs std_msgs
+# -)
+# +  "msg/RangeSample.msg"
+# +  DEPENDENCIES geometry_msgs std_msgs sensor_msgs)
+#  ament_export_dependencies(rosidl_default_runtime)
+#  ament_package()
+
+source ~/Downloads/CH12_Jazzy_Lab_WS/ch12_ws/tools/env.sh
+#또는 source tools/env.sh
+
+env | grep -E 'CH12|LEVEL|ROS' #또는 echo $환경변수명
+~~~
+
+# 실습
+## 2. 기초 패키지 — 물체 세 개를 장면 한 건에 담기
+
+**기대 결과** — 물체가 3개든 0개든 장면 한 건을 정상적으로 받으면 콜백은 한 번입니다. 잘못된 count는 전송 전에 거절합니다.
+
+### 2.1 먼저 원본 결과를 확인합니다
+
+터미널 A에서 구독자를 켜고 Ready를 기다립니다.
+
+```bash
+ros2 run ch12_basic scene_sub
+```
+
+터미널 B에서 첫 실행이 끝날 때마다 A의 출력을 보고 다음 줄을 실행합니다.
+
+```bash
+ros2 run ch12_basic scene_pub MULTI
+ros2 run ch12_basic scene_pub EMPTY
+ros2 run ch12_basic scene_pub BAD_COUNT
+echo "exit=$?"
+```
+
+| 입력 | B에서 기대하는 값 | A에서 확인할 값 |
+|---|---|---|
+| MULTI | TX 1~3, count=3 | 모두 받으면 RX 1~3, 각 length=3, 신뢰도 0.90, 0.60, 0.30 |
+| EMPTY | TX 1~3, count=0 | 같은 A를 유지하고 전부 받으면 RX 4~6, 각 length=0 |
+| BAD_COUNT | REJECT COUNT sent=0, 종료 코드 2 | 새 RX가 생기지 않음 |
+
+### 결과
+터미널 A
+~~~bash
+w307@w307-Legion-Pro-5-16IAX10:~/Downloads/CH12_Jazzy_Lab_WS/ch12_ws$ ros2 run ch12_basic scene_sub
+Ready /ch12/scene
+RX 1 count=3 length=3 stamp=builtin_interfaces.msg.Time(sec=1797582422, nanosec=611878431)
+  [0] x=1.00 confidence=0.90
+  [1] x=2.00 confidence=0.60
+  [2] x=0.75 confidence=0.30
+RX 2 count=3 length=3 stamp=builtin_interfaces.msg.Time(sec=1797582423, nanosec=614087453)
+  [0] x=1.00 confidence=0.90
+  [1] x=2.00 confidence=0.60
+  [2] x=0.75 confidence=0.30
+RX 3 count=3 length=3 stamp=builtin_interfaces.msg.Time(sec=1797582424, nanosec=614584147)
+  [0] x=1.00 confidence=0.90
+  [1] x=2.00 confidence=0.60
+  [2] x=0.75 confidence=0.30
+RX 4 count=0 length=0 stamp=builtin_interfaces.msg.Time(sec=1797582458, nanosec=246441780)
+RX 5 count=0 length=0 stamp=builtin_interfaces.msg.Time(sec=1797582459, nanosec=246675416)
+RX 6 count=0 length=0 stamp=builtin_interfaces.msg.Time(sec=1797582460, nanosec=247005363)
+~~~
+
+터미널 B
+~~~bash
+w307@w307-Legion-Pro-5-16IAX10:~$ source ~/Downloads/CH12_Jazzy_Lab_WS/ch12_ws/tools/env.sh
+ROS=jazzy DOMAIN=12 WS=/home/w307/Downloads/CH12_Jazzy_Lab_WS/ch12_ws
+/home/w307/Downloads/CH12_Jazzy_Lab_WS/ch12_ws/install/my_interfaces
+$ ros2 run ch12_basic scene_pub MULTI
+TX 1 count=3 stamp=builtin_interfaces.msg.Time(sec=1797582422, nanosec=611878431)
+TX 2 count=3 stamp=builtin_interfaces.msg.Time(sec=1797582423, nanosec=614087453)
+TX 3 count=3 stamp=builtin_interfaces.msg.Time(sec=1797582424, nanosec=614584147)
+$ ^[[200~ros2 run ch12_basic scene_pub EMPTY~^C^C
+$ ros2 run ch12_basic scene_pub EMPTY
+TX 1 count=0 stamp=builtin_interfaces.msg.Time(sec=1797582458, nanosec=246441780)
+TX 2 count=0 stamp=builtin_interfaces.msg.Time(sec=1797582459, nanosec=246675416)
+TX 3 count=0 stamp=builtin_interfaces.msg.Time(sec=1797582460, nanosec=247005363)
+$ ros2 run ch12_basic scene_pub BAD_COUNT
+REJECT COUNT sent=0
+[ros2run]: Process exited with failure 2
+$ echo "exit=$?"
+exit=2
+~~~
+
+구독자(터미널A) 종료 후 실행시
+~~~bash
+$ ros2 run ch12_basic scene_pub MULTI
+NO_SUBSCRIBER
+[ros2run]: Process exited with failure 3
+~~~
