@@ -1,0 +1,354 @@
+---
+title: 14강-실습
+date: 2026-12-22
+categories:
+  - 강의
+  - 14강
+tags:
+---
+~~~python
+def on_timer(self):
+	if self.mode == 'moving':
+		x = MOVING_SPEED_MPS * (time.monotonic() - self.started)
+		pose = (x, 0.0, 0.0)
+
+	else:
+		pose = self.fixed_pose
+		
+	self.br.sendTransform(make_transform(self, 'odom', 'base_link', pose[0], pose[1], 0.0, pose[2])) #네가지 인자. x, y, z, yaw
+~~~
+
+~~~python
+class PointLookup(Node): #리스너 만들기
+	def __init__(self):
+		super().__init__('point_lookup')
+		self.buffer = Buffer() #내부에 버퍼 만들기
+		self.listener = TransformListener(self.buffer, self) #중요
+		#콜백함수 이 코드 내에서 발행
+~~~
+
+\tf, \static_tf 토픽명 어디? 자동으로
+
+~~~python
+def main():
+	parser = argparse.ArgumentParser()
+	parser.add_argument('--target', default='map')
+	parser.add_argument('--source', default='lidar_link')
+	parser.add_argument('--px', type=float, default=2.3)
+	parser.add_argument('--py', type=float, default=0.0)
+	parser.add_argument('--timeout', type=float, default=5.0)
+	args = parser.parse_args(remove_ros_args()[1:])
+	rclpy.init()
+	node = PointLookup() #여기서
+	try:
+		# 발견(discovery)이 끝나 변환이 버퍼에 들어올 시간을 준다.
+		deadline = time.monotonic() + args.timeout
+		transform = None
+		last_error = None
+		while time.monotonic() < deadline:
+			rclpy.spin_once(node, timeout_sec=0.1) #콜백
+			try:
+				transform = node.buffer.lookup_transform(
+					args.target, args.source, rclpy.time.Time(),
+					timeout=Duration(seconds=0.5))
+				break
+			except TransformException as exc:
+				last_error = exc
+		if transform is None:
+			print(f'LOOKUP_FAILED target={args.target} source={args.source} '
+				f'error={type(last_error).__name__}: {last_error}', flush=True)
+			return
+		x, y = transform_point(transform, args.px, args.py) #(2.3, 0)인자
+		print(f'RESULT target={args.target} source={args.source} '
+			f'x={x:.2f} y={y:.2f}', flush=True)
+finally:
+	node.destroy_node()
+	rclpy.try_shutdown()
+~~~
+
+~~~python
+def apply_transform(transform, point):
+	"""transform=(x, y, yaw)인 자식 프레임의 점을 부모 프레임으로 옮긴다."""
+	tx, ty, yaw = transform
+	px, py = point
+	cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
+	return (tx + cos_yaw * px - sin_yaw * py,
+		ty + sin_yaw * px + cos_yaw * py)
+~~~
+
+### 전체 코드
+## point_lookup.py
+- ROS2의 TF2를 이용해 한 좌표 프레임(source)에 있는 2D 점을 다른 좌표 프레임(target)으로 변환
+~~~python
+"""한 프레임의 점을 다른 프레임으로 옮긴다: lookup + 점 변환.
+
+우리는 프레임 이름 두 개만 주면 된다. 중간 변환을 찾아 연쇄하는
+계산은 TF2가 트리 구조를 이용해 처리한다. 실패하면 예외를 그대로
+죽지 않고 LOOKUP_FAILED로 출력해, 학생이 원인을 진단하게 한다.
+"""
+import argparse
+import time
+
+import rclpy
+from rclpy.duration import Duration
+from rclpy.node import Node # ROS2 노드 생성
+from rclpy.utilities import remove_ros_args
+from tf2_ros import Buffer, TransformException, TransformListener
+#중요한것
+#TransformListener: TF 정보를 구독해서 수신한다
+#Buffer: 수신한 TF 변환 정보 저장 및 조회
+#lookup_transform(): 저장된 정보에서 원하는 프레임 사이의 변환을 조회한다
+
+
+from .rules import apply_transform #직접 구현한 좌표 변환 함수
+
+
+def transform_point(transform, px, py):
+#TF2에서 가져온 변환 정보(transform)와 점의 좌표 (px, py)를 받아서 새로운 좌표를 계산하는 함수
+    """TransformStamped의 병진·회전으로 2D 점을 옮긴다.
+
+    쿼터니언에서 yaw만 꺼내 rules.apply_transform과 같은 수식을 쓴다.
+    손계산(rules)과 TF2 결과가 같은지 대조하는 것이 이 실습의 검증이다.
+    """
+    q = transform.transform.rotation #회전정보 가져오기
+    #쿼터니언 사용. 원래 q.x, q.y, q.z, q.w
+    #이 실습은 2D 좌표 변환이기 때문에 Z축을 중심으로 회전하는 각도인 `yaw`만 사용
+    yaw = 2.0 * __import__('math').atan2(q.z, q.w) #쿼터니언에서 yaw를 추출하는 공식.
+    #3차원 회전 표현인 쿼터니언을 2차원 회전각으로 변환
+    t = transform.transform.translation #병진정보 가져오기
+    return apply_transform((t.x, t.y, yaw), (px, py) #실제 죄표 변환.
+    #왜 다시 보내냐면 직접 계산한결과와 TF2에서 제공하는 변환정보를 이용한결과가 일치하는지 검증하려고
+    #호출 및 결과값 출력은 main함수 마지막에 있음.
+    #(t.x, t.y, yaw): 좌표 프레임 사이의 변환정보
+    #(px, py): 변환하려는 점의 원래 좌표
+    
+#여기서 중요한 점은 TF2가 직접 점을 변환하는 것이 아니라, TF2에서 변환 정보를 가져온 뒤 `apply_transform()`이 실제 점의 좌표를 계산한다는 것
+
+
+class PointLookup(Node): #ROS2 노드를 정의하는 부분
+    def __init__(self):
+        super().__init__('point_lookup') #노드 생성
+        self.buffer = Buffer() #TF 변환 정보를 저장하는 버퍼 생성
+        self.listener = TransformListener(self.buffer, self) #중요
+        # TF 정보를 발행하는 노드의 데이터를 구독.
+        # 수신한 정보는 self.buffer에 저장
+
+
+def main():
+	#프로그램을 실행할 때 사용자가 값을 전달할 수 있도록 설정
+	#14강 정적변환 발행 부분에 실제 인자 넣는거 볼 수 있음
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--target', default='map')
+    parser.add_argument('--source', default='lidar_link')
+    parser.add_argument('--px', type=float, default=2.3)
+    parser.add_argument('--py', type=float, default=0.0)
+    parser.add_argument('--timeout', type=float, default=5.0)
+    
+    args = parser.parse_args(remove_ros_args()[1:]) #명령줄 인자 분석해서 Namespace객체를 반환하고 그 객체를 args 변수에 저장
+    rclpy.init()
+    node = PointLookup() #위에서 정의한 PointLookup 노드 생성
+    try:
+        # 발견(discovery)이 끝나 변환이 버퍼에 들어올 시간을 준다.
+        deadline = time.monotonic() + args.timeout
+        transform = None #조회한 변환 정보
+        last_error = None
+        while time.monotonic() < deadline: #반복문으로 변환 정보 기다리기
+            rclpy.spin_once(node, timeout_sec=0.1) #노드에 전달된 콜백을 한번 처리
+            #앞에서 `TransformListener`가 TF 정보를 구독하도록 설정했지
+			#그런데 TF 정보를 수신하려면 ROS2가 관련 콜백을 실행해야 해.
+			#따라서 `spin_once()`를 호출해서 수신된 TF 메시지를 처리하고 Buffer에 저장할 수 있도록 하는 거야.
+			#`timeout_sec=0.1`은 최대 0.1초 동안 콜백 처리를 기다린다는 의미야.
+            try: # TF2의 핵심 기능!!
+                transform = node.buffer.lookup_transform(
+                    args.target, args.source, rclpy.time.Time(),
+                    timeout=Duration(seconds=0.5))
+                break
+                #args.target: 좌표를 변환할 목표 프레임
+                #args.source: 원래 점이 속한 프레임
+                #rclpy.time.Time(): 최신 변환 정보 요청
+                #timeout: 변환 정보 조회를 기다리는 시간
+                #+
+                #중간에 다른 프레임이 있더라도 TF2가 트리를 이용해 자동으로 계산해 줘.
+                #성공하면 `TransformStamped` 객체를 반환해.
+                
+            except TransformException as exc:
+                last_error = exc
+        if transform is None:
+            print(f'LOOKUP_FAILED target={args.target} source={args.source} '
+                  f'error={type(last_error).__name__}: {last_error}', flush=True)
+            return
+        #변환 성공시
+        x, y = transform_point(transform, args.px, args.py)
+        #앞에서 가져온 TF 변환 정보와 원래 점의 좌표를 전달해서 실제 좌표를 계산해.
+        print(f'RESULT target={args.target} source={args.source} '
+              f'x={x:.2f} y={y:.2f}', flush=True)
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+~~~
+
+point_lookup.py 코드 핵심 모음
+~~~python
+from rclpy.node import Node # ROS2 노드 생성
+from tf2_ros import Buffer, TransformException, TransformListener
+from .rules import apply_transform #직접 구현한 좌표 변환 함수
+def transform_point(transform, px, py):
+#TF2에서 가져온 변환 정보(transform)와 점의 좌표 (px, py)를 받아서 새로운 좌표를 계산하는 함수
+	return apply_transform((t.x, t.y, yaw), (px, py) #실제 죄표 변환
+class PointLookup(Node): #ROS2 노드를 정의하는 부분
+    def __init__(self):
+        super().__init__('point_lookup') #노드 생성
+        self.buffer = Buffer() #TF 변환 정보를 저장하는 버퍼 객체 생성
+        self.listener = TransformListener(self.buffer, self) #중요
+        # TF 정보를 수신하는 TransformListener 객체
+        # TF 정보를 발행하는 노드의 데이터를 구독.
+        # 수신한 정보는 self.buffer에 저장
+def main():
+	node = PointLookup() #위에서 정의한 PointLookup 노드 생성
+	transform = None #조회한 변환 정보
+	rclpy.spin_once(node, timeout_sec=0.1) #노드에 전달된 콜백을 한번 처리
+            #앞에서 `TransformListener`가 TF 정보를 구독하도록 설정했지
+			#그런데 TF 정보를 수신하려면 ROS2가 관련 콜백을 실행해야 해.
+			#따라서 `spin_once()`를 호출해서 수신된 TF 메시지를 처리하고 Buffer에 저장할 수 있도록 하는 거야.
+	transform = node.buffer.lookup_transform(
+                    args.target, args.source, rclpy.time.Time(),
+                    timeout=Duration(seconds=0.5))
+		        #args.target: 좌표를 변환할 목표 프레임
+                #args.source: 원래 점이 속한 프레임
+                #rclpy.time.Time(): 최신 변환 정보 요청
+                #timeout: 변환 정보 조회를 기다리는 시간
+                #+
+                #중간에 다른 프레임이 있더라도 TF2가 트리를 이용해 자동으로 계산해 줘.
+                #원래는 tf2_geometry_msgs 패키지의 do_transform_point로 실제 점 변환까지 해줌.
+                #성공하면 `TransformStamped` 객체를 반환해.
+    x, y = transform_point(transform, args.px, args.py)
+        #앞에서 가져온 TF 변환 정보와 원래 점의 좌표를 전달해서 실제 좌표를 계산해.
+        print(f'RESULT target={args.target} source={args.source} '
+              f'x={x:.2f} y={y:.2f}', flush=True)
+~~~
+- `lookup_transform()` : 프레임 사이의 변환 정보를 가져오는 함수
+- `transform_point()` : 가져온 변환 정보를 이용해 실제 점의 좌표를 계산하는 함수
+---
+- 정리
+- 그럼 이 py코드는 ==PointLookup 클래스==로 생성한 node라는 객체의 노드객체, 버퍼객체, 리스너객체로 변환정보를 수신하는데, 먼저 리스너가 TF토픽을 구독하고 변환정보를 수신해 버퍼에 저장하면 , 그 Buffer 객체의 멤버함수인 ==lookup_transform==을 호출해서 수신한 변환정보(TransformStamped객체)를 반환하면 ==transform_point()==에 객체 전달하고 거기서 회전,병진정보 추출해서 다시 ==apply_transform==에 전달하고 실제 좌표를 계산하는거.
+
+### ==그럼 target이랑 source는 미리 정의된 프레임리스트 안에서 골라서 인자로 줘야돼?==
+맞아. 다만 정확히는 **미리 정의된 프레임 리스트에서 선택하는 방식은 아니고, TF 트리에 실제로 존재하는 프레임의 이름을 문자열로 전달하는 방식**이야.
+
+#### **1. target과 source는 어디서 정의될까?**
+
+프레임 이름은 TF Broadcaster가 변환 정보를 발행할 때 지정해.
+
+예를 들어 Broadcaster에서 다음과 같이 설정할 수 있어.
+
+~~~python
+transform.header.frame_id = 'base_link'
+transform.child_frame_id = 'lidar_link'
+~~~
+
+이렇게 하면 다음과 같은 프레임 관계가 만들어져.
+
+- 부모 프레임: `base_link`
+- 자식 프레임: `lidar_link`
+
+다른 Broadcaster가 `map`과 `base_link`의 관계도 발행한다면 TF 트리가 연결되는 거야.
+
+#### **2. lookup_transform()에 전달**
+~~~python
+transform = node.buffer.lookup_transform(
+    'map',         # target
+    'lidar_link',  # source
+    rclpy.time.Time()
+)
+~~~
+여기서 두 인자는 문자열이야.
+- `target`: 변환 결과를 표현할 프레임
+- `source`: 원래 좌표가 속한 프레임
+
+예를 들어 `lidar_link` 기준 점을 `map` 기준으로 변환하려는 거지.
+
+#### **3. 실제 존재하는 프레임인지 확인하는 방법**
+
+ROS2 터미널에서 다음 명령어를 사용할 수 있어.
+~~~bash
+ros2 run tf2_ros tf2_echo map lidar_link
+~~~
+두 프레임 사이의 변환 정보를 확인할 수 있어.
+
+또는 TF 트리 전체를 확인하려면:
+~~~bash
+ros2 run tf2_tools view_frames
+~~~
+TF 트리의 프레임 관계를 확인할 수 있어.
+![[스크린샷 2026-12-22 오후 5.04.09.png|497]]
+
+#### **4. 존재하지 않는 프레임을 전달하면?**
+`TransformException`이 발생
+
+**핵심 정리**
+프레임 이름은 사전에 Python 리스트에 등록해야 하는 것이 아니야.
+1. Broadcaster가 프레임 이름을 지정해서 TF 정보를 발행한다.
+2. Listener가 TF 정보를 수신한다.
+3. Buffer가 프레임 사이의 관계를 저장한다.
+4. `lookup_transform(target, source, time)`에 원하는 프레임 이름을 문자열로 전달한다.
+5. TF2가 해당 프레임 사이의 변환을 찾아준다.
+    
+즉, **프레임 이름은 Broadcaster에서 만들어지고, lookup****_****transform에서는 그 이름을 참조해서 사용하는 것**이야.
+
++
+0.1초 전에 찍힌 카메라 영상에서 검출된 장애물을 map 좌표로 변환할 때, lookup_transform에 현재 시각이 아니라 영상이 촬영된 시점(image.header.stamp)을 넘겨야 하는 이유로 가장 적절한 것은?
+- 촬영 시점과 현재 시점 사이 로봇이 이동했을 수 있어, 현재 변환을 쓰면 위치에 오차가 생기기 때문이다.
+## rules.py
+~~~python
+"""2D 좌표 변환 판정 로직. ROS 없이도 시험할 수 있다.
+
+TF2가 내부에서 하는 일의 2D 축소판이다. 변환은 (x, y, yaw)로 표현하고,
+부모 프레임 기준 자식 프레임의 위치·자세를 뜻한다. 점을 옮길 때는
+회전을 먼저 적용하고 병진을 더한다. 순서를 바꾸면 결과가 달라지며,
+그 차이가 이 챕터의 핵심 오개념 중 하나다.
+"""
+import math
+
+# 계약 고정값 (P03 데모 계약)
+LIDAR_OFFSET = (0.3, 0.0)    # base_link -> lidar_link 병진 (m)
+#LiDAR가 로봇 중심에서 위 위치에 장착되어 있다
+CAMERA_OFFSET = (0.2, 0.0)   # base_link -> camera_link 병진 (m)
+#카메라가 로봇 중심에서 위 위치에 장착
+OBSTACLE_POINT = (2.3, 0.0)  # lidar 기준 전방 2.3m
+#LiDAR기준 장애물의 위치
+
+def apply_transform(transform, point):
+    """transform=(x, y, yaw)인 자식 프레임의 점을 부모 프레임으로 옮긴다."""
+    tx, ty, yaw = transform
+    #tx: 부모프레임 기준 자식프레임의 x위치
+    px, py = point
+    cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
+    return (tx + cos_yaw * px - sin_yaw * py,
+            ty + sin_yaw * px + cos_yaw * py)
+
+
+def compose(outer, inner): #프레임트리 여러 변환 관계일때 좌표 변환 결합
+	#원래는 lookup_transform에서 자동으로 해줌
+    """outer(조부모->부모)와 inner(부모->자식)를 연쇄해 조부모->자식으로 만든다."""
+    ox, oy, oyaw = outer
+    ix, iy, iyaw = inner
+    x, y = apply_transform(outer, (ix, iy))
+    return (x, y, oyaw + iyaw)
+
+
+def expected_obstacle_in_map(base_x, base_y, base_yaw_deg): #장애물의 map 좌표 계산
+    """map=odom 항등 가정에서 장애물 점의 map 좌표를 손계산으로 구한다.
+
+    TF2 lookup 결과와 대조하는 기준값이다. 두 값이 다르면 프레임 이름,
+    변환 방향, 시점 중 하나가 잘못된 것이다.
+    """
+    base = (base_x, base_y, math.radians(base_yaw_deg))
+    lidar = compose(base, (LIDAR_OFFSET[0], LIDAR_OFFSET[1], 0.0))
+    return apply_transform(lidar, OBSTACLE_POINT)
+
+
+def within_tolerance(actual, expected, tolerance_m=0.02): #실제값과 기대값 비교
+    """실제 좌표가 기대 좌표의 허용 오차 안에 있는지 판정한다."""
+    return (abs(actual[0] - expected[0]) <= tolerance_m
+            and abs(actual[1] - expected[1]) <= tolerance_m)
+~~~
