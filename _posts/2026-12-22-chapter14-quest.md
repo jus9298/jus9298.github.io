@@ -68,7 +68,7 @@ finally:
 
 ~~~python
 def apply_transform(transform, point):
-	"""transform=(x, y, yaw)인 자식 프레임의 점을 부모 프레임으로 옮긴다."""
+	# transform=(x, y, yaw)인 자식 프레임의 점을 부모 프레임으로 옮긴다.
 	tx, ty, yaw = transform
 	px, py = point
 	cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
@@ -79,13 +79,14 @@ def apply_transform(transform, point):
 ### 전체 코드
 ## point_lookup.py
 - ROS2의 TF2를 이용해 한 좌표 프레임(source)에 있는 2D 점을 다른 좌표 프레임(target)으로 변환
-~~~python
-"""한 프레임의 점을 다른 프레임으로 옮긴다: lookup + 점 변환.
 
-우리는 프레임 이름 두 개만 주면 된다. 중간 변환을 찾아 연쇄하는
-계산은 TF2가 트리 구조를 이용해 처리한다. 실패하면 예외를 그대로
-죽지 않고 LOOKUP_FAILED로 출력해, 학생이 원인을 진단하게 한다.
-"""
+~~~python
+#한 프레임의 점을 다른 프레임으로 옮긴다: lookup + 점 변환.
+
+#우리는 프레임 이름 두 개만 주면 된다. 중간 변환을 찾아 연쇄하는
+#계산은 TF2가 트리 구조를 이용해 처리한다. 실패하면 예외를 그대로
+#죽지 않고 LOOKUP_FAILED로 출력해, 학생이 원인을 진단하게 한다. 
+
 import argparse
 import time
 
@@ -105,11 +106,11 @@ from .rules import apply_transform #직접 구현한 좌표 변환 함수
 
 def transform_point(transform, px, py):
 #TF2에서 가져온 변환 정보(transform)와 점의 좌표 (px, py)를 받아서 새로운 좌표를 계산하는 함수
-    """TransformStamped의 병진·회전으로 2D 점을 옮긴다.
+    # TransformStamped의 병진·회전으로 2D 점을 옮긴다.
 
     쿼터니언에서 yaw만 꺼내 rules.apply_transform과 같은 수식을 쓴다.
     손계산(rules)과 TF2 결과가 같은지 대조하는 것이 이 실습의 검증이다.
-    """
+    
     q = transform.transform.rotation #회전정보 가져오기
     #쿼터니언 사용. 원래 q.x, q.y, q.z, q.w
     #이 실습은 2D 좌표 변환이기 때문에 Z축을 중심으로 회전하는 각도인 `yaw`만 사용
@@ -220,12 +221,14 @@ def main():
                 #+
                 #중간에 다른 프레임이 있더라도 TF2가 트리를 이용해 자동으로 계산해 줘.
                 #원래는 tf2_geometry_msgs 패키지의 do_transform_point로 실제 점 변환까지 해줌.
+                #`tf2_geometry_msgs`의 `do_transform_point()`를 사용하면 직접 `transform_point()`와 `apply_transform()`을 구현하지 않아도 돼.
                 #성공하면 `TransformStamped` 객체를 반환해.
     x, y = transform_point(transform, args.px, args.py)
         #앞에서 가져온 TF 변환 정보와 원래 점의 좌표를 전달해서 실제 좌표를 계산해.
         print(f'RESULT target={args.target} source={args.source} '
               f'x={x:.2f} y={y:.2f}', flush=True)
 ~~~
+
 - `lookup_transform()` : 프레임 사이의 변환 정보를 가져오는 함수
 - `transform_point()` : 가져온 변환 정보를 이용해 실제 점의 좌표를 계산하는 함수
 ---
@@ -300,13 +303,13 @@ TF 트리의 프레임 관계를 확인할 수 있어.
 - 촬영 시점과 현재 시점 사이 로봇이 이동했을 수 있어, 현재 변환을 쓰면 위치에 오차가 생기기 때문이다.
 ## rules.py
 ~~~python
-"""2D 좌표 변환 판정 로직. ROS 없이도 시험할 수 있다.
+# 2D 좌표 변환 판정 로직. ROS 없이도 시험할 수 있다.
 
 TF2가 내부에서 하는 일의 2D 축소판이다. 변환은 (x, y, yaw)로 표현하고,
 부모 프레임 기준 자식 프레임의 위치·자세를 뜻한다. 점을 옮길 때는
 회전을 먼저 적용하고 병진을 더한다. 순서를 바꾸면 결과가 달라지며,
 그 차이가 이 챕터의 핵심 오개념 중 하나다.
-"""
+
 import math
 
 # 계약 고정값 (P03 데모 계약)
@@ -318,7 +321,7 @@ OBSTACLE_POINT = (2.3, 0.0)  # lidar 기준 전방 2.3m
 #LiDAR기준 장애물의 위치
 
 def apply_transform(transform, point):
-    """transform=(x, y, yaw)인 자식 프레임의 점을 부모 프레임으로 옮긴다."""
+    # transform=(x, y, yaw)인 자식 프레임의 점을 부모 프레임으로 옮긴다.
     tx, ty, yaw = transform
     #tx: 부모프레임 기준 자식프레임의 x위치
     px, py = point
@@ -329,26 +332,242 @@ def apply_transform(transform, point):
 
 def compose(outer, inner): #프레임트리 여러 변환 관계일때 좌표 변환 결합
 	#원래는 lookup_transform에서 자동으로 해줌
-    """outer(조부모->부모)와 inner(부모->자식)를 연쇄해 조부모->자식으로 만든다."""
+    #outer(조부모->부모)와 inner(부모->자식)를 연쇄해 조부모->자식으로 만든다.
+    #우리가 원하는 건 조부모 프레임 기준 위치
     ox, oy, oyaw = outer
     ix, iy, iyaw = inner
     x, y = apply_transform(outer, (ix, iy))
-    return (x, y, oyaw + iyaw)
+    return (x, y, oyaw + iyaw) #회전각 더해줌
 
 
 def expected_obstacle_in_map(base_x, base_y, base_yaw_deg): #장애물의 map 좌표 계산
-    """map=odom 항등 가정에서 장애물 점의 map 좌표를 손계산으로 구한다.
+	# TF2에서 얻은 좌표와 직접 계산한 좌표 비교해보기
+    # map=odom 항등 가정에서 장애물 점의 map 좌표를 손계산으로 구한다.
 
-    TF2 lookup 결과와 대조하는 기준값이다. 두 값이 다르면 프레임 이름,
-    변환 방향, 시점 중 하나가 잘못된 것이다.
-    """
+    # TF2 lookup 결과와 대조하는 기준값이다. 두 값이 다르면 프레임 이름,
+    # 변환 방향, 시점 중 하나가 잘못된 것이다.
     base = (base_x, base_y, math.radians(base_yaw_deg))
     lidar = compose(base, (LIDAR_OFFSET[0], LIDAR_OFFSET[1], 0.0))
+	    #`base`: map → base_link
+	    # 두 번째 인자: base_link → lidar_link
+	    # 결과: map → lidar_link
+	    # 즉, LiDAR의 map 기준 위치와 방향을 계산
     return apply_transform(lidar, OBSTACLE_POINT)
 
 
 def within_tolerance(actual, expected, tolerance_m=0.02): #실제값과 기대값 비교
-    """실제 좌표가 기대 좌표의 허용 오차 안에 있는지 판정한다."""
+    #실제 좌표가 기대 좌표의 허용 오차 안에 있는지 판정한다.
     return (abs(actual[0] - expected[0]) <= tolerance_m
             and abs(actual[1] - expected[1]) <= tolerance_m)
 ~~~
+![[스크린샷 2026-12-22 오후 5.40.52.png]]
+
+### ==transform 인자가 transformstemp 객체잖아. TF2가 자동으로 만들어준. 이게 부모프레임 기준 자식프레임의 위치를 TF2가 자동으로 그 차?를 계산해서 저장하는거야?==
+- TF2가 부모 프레임과 자식 프레임의 상대적인 위치와 회전을 계산해서 저장하는 경우도 있지만, 일반적으로는 Broadcaster가 계산해서 발행한 변환 정보를 TF2가 수신하고 저장하는 구조야.
+-  그리고 `lookup_transform()`을 호출하면 TF2가 필요한 변환들을 조합해서 최종 `TransformStamped`를 반환하는 거야.
+- Broadcaster가 부모 프레임 기준 자식 프레임의 상대적인 위치와 방향을 지정해서 발행하는 거야.
+- ---
+- 이 정보를 TF2가 어떻게 처리?
+![[스크린샷 2026-12-22 오후 6.01.15.png]]
+여기서 Buffer에 저장되는 정보는 단순히 `(0.3, 0.0)`만 있는 게 아니야.
+
+`TransformStamped`에는 다음과 같은 정보가 들어 있어.
+
+| 필드                      | 의미              |
+| ----------------------- | --------------- |
+| `header.frame_id`       | 부모 프레임 이름       |
+| `header.stamp`          | 변환 정보의 시간       |
+| `child_frame_id`        | 자식 프레임 이름       |
+| `transform.translation` | 부모 기준 자식의 상대 위치 |
+| `transform.rotation`    | 부모 기준 자식의 상대 회전 |
+
+---
+**그럼 lookup_transform()은 무슨 일을 할까?**
+- 버퍼에 저장된 두 변환정보 찾아서 결합
+- 다시 TransformStamped 객체로 반환
+- 즉, 반환되는 `transform`은 단순히 기존에 저장된 하나의 변환 정보를 꺼낸 것일 수도 있고, 여러 변환 정보를 연쇄해서 만든 결과일 수도 있어.
+---
+**핵심적으로 세 가지를 구분하면 돼.**
+
+1. **Broadcaster:** 부모·자식 프레임 사이의 상대적인 위치와 회전을 계산하거나 지정해서 발행한다.
+2. **TF2 Buffer:** 발행된 변환 정보를 저장하고, `lookup_transform()`으로 요청하면 필요한 변환을 찾아 연쇄한다.
+3. **TransformStamped:** 최종적으로 찾아낸 두 프레임 사이의 상대적인 위치·회전·시간 정보를 담는 객체다.
+
+한 가지 더 기억해 둬. TF2가 모든 부모·자식 프레임의 상대 위치를 스스로 측정하는 것은 아니야. 로봇의 관절 상태, 센서 장착 위치, 로봇 위치 추정 결과 등을 바탕으로 Broadcaster가 제공해야 해.
+
+## tree_broadcaster.py
+~~~python
+#이 코드는 앞에서 배운 `point_lookup.py`와 `rules.py`를 연결해 주는 중요한 코드야.
+#`tree_broadcaster.py`의 역할은 TF2에 좌표 프레임 사이의 변환 정보를 만들어서 발행하는 것
+#TF 트리를 방송한다: map -> odom -> base_link -> lidar/camera.
+
+#정적 변환(고정 장착)은 한 번만 발행해 /tf_static에 남기고,
+#동적 변환(로봇 움직임)은 매 주기 새로 발행한다. 이 구분이
+#"센서는 몸에 붙어 함께 움직인다"는 사실을 코드로 표현하는 방법이다.
+#합성 데이터만 사용하며 실제 로봇과 연결되지 않는다.
+
+import argparse
+import math
+import time
+
+import rclpy
+from geometry_msgs.msg import TransformStamped #프레임 사이의 변환 정보를 담는 메시지
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.utilities import remove_ros_args
+from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
+#StaticTransformBroadcaster: 정적 변환정보 발행
+#TransformBroadcaster: 동적 변환정보 발행
+
+from .rules import CAMERA_OFFSET, LIDAR_OFFSET #센서 장착 위치 고정값 가져옴
+
+MOVING_SPEED_MPS = 0.5  # 이동 모드에서 base_link가 +x로 가는 속도
+# 초당 0.5m씩 이동하도록 설정
+
+#Broadcaster가 부모·자식 프레임 사이의 상대 위치와 회전을 발행
+def make_transform(node, parent, child, x, y, z, yaw_rad): #중요!!
+	#x: 부모기준 자식의 x위치
+	#부모 프레임과 자식 프레임 사이의 변환 정보를 담은 `TransformStamped`객체를 생성하는 함수
+	#위 발행 정보를 만드는 함수
+    #TransformStamped 하나를 채운다. 세 가지가 핵심이다:
+    #부모/자식 프레임 이름, 타임스탬프, 변환값(병진+쿼터니언).
+    t = TransformStamped()
+    t.header.stamp = node.get_clock().now().to_msg() #시간 가져와
+    t.header.frame_id = parent #부모기준 자식의 위치와 방향
+    t.child_frame_id = child
+    t.transform.translation.x = float(x) #병진정보 설정.
+    t.transform.translation.y = float(y)
+    t.transform.translation.z = float(z)
+    # 회전은 쿼터니언으로 넣는다. 2D 회전(yaw)이면 z, w 두 성분으로 끝난다.
+    t.transform.rotation.z = math.sin(yaw_rad / 2.0) #회전정보 설정
+    t.transform.rotation.w = math.cos(yaw_rad / 2.0)
+    return t
+
+
+class TreeBroadcaster(Node): #ROS2 노드 생성
+	#make_transform()으로 위치 정보를 가져와 TransformStamped 객체에 저장
+    def __init__(self, mode, x, y, yaw_deg):
+		#mode: fixed 또는 moving 모드
+		#x,y: 로봇의 초기 x,y위치
+		#yaw_deg: 로봇의 초기 회전각
+        super().__init__('tree_broadcaster')
+        self.mode = mode 
+        self.fixed_pose = (x, y, math.radians(yaw_deg)) #고정모드에서 사용할 로봇의 위치와 방향을 저장
+        self.started = time.monotonic() #시작 시간 저장. moving 모드에서 경과시간을 계산하는데 사용
+
+		# 중요!!!
+        # 정적 변환: 한 번만 발행하면 /tf_static에 남아 늦게 뜬 노드도 받는다.
+        # 이 객체는 변하지 않는 프레임 사이의 변환 정보를 발행하는 역할을 해.
+		# 예를 들어 로봇에 장착된 LiDAR는 로봇이 움직여도 로봇 몸체에 붙어 있기 때문에 `base_link`와 `lidar_link` 사이의 상대적인 위치는 변하지 않아.
+        self.static_br = StaticTransformBroadcaster(self)
+        self.static_br.sendTransform([ #생성한 변환 정보를 실제로 발행
+            make_transform(self, 'map', 'odom', 0.0, 0.0, 0.0, 0.0),
+            # 항등변환이라고 가정했음.
+            #'odom', 'base_link'는 모드 확인하고 나서. 달라짐
+            make_transform(self, 'base_link', 'lidar_link',
+                           LIDAR_OFFSET[0], LIDAR_OFFSET[1], 0.2, 0.0),
+                           # rules.py에서 가져온 LIDAR_OFFSET사용.
+                           # 따라서 실제 변환값은 (x,y,z,yaw=0.3,0.0,0.2,0.0)
+            make_transform(self, 'base_link', 'camera_link',
+                           CAMERA_OFFSET[0], CAMERA_OFFSET[1], 0.3, 0.0),
+        ])
+        # 정적변환은 한번만 발행 엥 아니 이것도 0.1초 발행하는디 아 이거랑 모드랑 다르구나
+
+        # 동적 변환: 로봇이 움직이므로 매 주기 새로 발행한다.
+        self.br = TransformBroadcaster(self)
+        self.create_timer(0.1, self.on_timer) #중요!!
+        #ROS2 Timer를 생성하는 코드. 콜백함수. 현재 로봇 위치 계속 발행
+        #아래 콜백함수
+        #정적변환이어도 이 라인 거치긴 하는거같은데??정적변환인게아니고 동적변환인데 fixed인거.
+
+    def on_timer(self):
+        if self.mode == 'moving':
+            x = MOVING_SPEED_MPS * (time.monotonic() - self.started)
+            pose = (x, 0.0, 0.0) #x축 방향으로만 움직이고 회전은 하지않는다고 가정함.
+            #거리=속도*시간
+        else:
+            pose = self.fixed_pose
+            
+        self.br.sendTransform(
+            make_transform(self, 'odom', 'base_link', pose[0], pose[1], 0.0, pose[2]))
+
+
+def main():
+	#실행할 때 전달할 인자를 정의
+    parser = argparse.ArgumentParser()
+    
+    parser.add_argument('--mode', choices=['fixed', 'moving'], default='fixed')
+    parser.add_argument('--x', type=float, default=1.0)
+    parser.add_argument('--y', type=float, default=2.0)
+    parser.add_argument('--yaw-deg', type=float, default=90.0)
+    
+    #인자 파싱 및 노드 생성
+    args = parser.parse_args(remove_ros_args()[1:])
+    rclpy.init()
+    node = TreeBroadcaster(args.mode, args.x, args.y, args.yaw_deg)
+    
+    print(f'Ready tree mode={args.mode} x={args.x} y={args.y} '
+          f'yaw_deg={args.yaw_deg}', flush=True)
+    try:
+        while rclpy.ok():
+            rclpy.spin_once(node, timeout_sec=0.1) #위 타이머 함수 등 콜백함수 호출
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        print('DONE tree_broadcaster', flush=True)
+        node.destroy_node()
+        rclpy.try_shutdown()
+~~~
+![[스크린샷 2026-12-22 오후 6.12.22.png]]
+
+---
+lookup_transform()실행하면 TF2가 자동으로 compose해서 최종 변환 반환
+
+---
+터미널 두개 켜서 한군데는 로봇 위치 입력하고
+~~~bash
+#TF 변환 정보 발행
+ros2 run 패키지명 tree_broadcaster \
+    --mode fixed \
+    --x 1.0 \
+    --y 2.0 \
+    --yaw-deg 90
+~~~
+한군데는 변환할 점 입력
+~~~bash
+#좌표 변환 결과 조회
+ros2 run 패키지명 point_lookup \
+    --target map \
+    --source lidar_link \
+    --px 2.3 \
+    --py 0.0
+~~~
+
+---
+## **실제 계산해 보면**
+
+기본 설정값을 사용한다고 가정하자.
+
+| 항목          | 값          |
+| ----------- | ---------- |
+| 로봇 위치       | (1.0, 2.0) |
+| 로봇 방향       | 90도        |
+| LiDAR 장착 위치 | (0.3, 0.0) |
+| 장애물 위치      | (2.3, 0.0) |
+먼저 LiDAR의 map 기준 위치를 계산하면:
+
+$$x=1.0+0.3\cos90^\circ-0.0\sin90^\circ=1.0$$
+
+$$y=2.0+0.3\sin90^\circ+0.0\cos90^\circ=2.3$$
+
+그다음 장애물 좌표를 변환하면:
+
+$$x=1.0+2.3\cos90^\circ-0.0\sin90^\circ=1.0$$
+
+$$y=2.3+2.3\sin90^\circ+0.0\cos90^\circ=4.6$$
+
+최종 결과
+
+$$\boxed{(x,y)=(1.0,\ 4.6)}$$---
+전체 흐름
+![[스크린샷 2026-12-22 오후 7.48.36.png]]
