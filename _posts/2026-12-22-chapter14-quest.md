@@ -108,8 +108,8 @@ def transform_point(transform, px, py):
 #TF2에서 가져온 변환 정보(transform)와 점의 좌표 (px, py)를 받아서 새로운 좌표를 계산하는 함수
     # TransformStamped의 병진·회전으로 2D 점을 옮긴다.
 
-    쿼터니언에서 yaw만 꺼내 rules.apply_transform과 같은 수식을 쓴다.
-    손계산(rules)과 TF2 결과가 같은지 대조하는 것이 이 실습의 검증이다.
+    #쿼터니언에서 yaw만 꺼내 rules.apply_transform과 같은 수식을 쓴다.
+    #손계산(rules)과 TF2 결과가 같은지 대조하는 것이 이 실습의 검증이다.
     
     q = transform.transform.rotation #회전정보 가져오기
     #쿼터니언 사용. 원래 q.x, q.y, q.z, q.w
@@ -323,7 +323,9 @@ OBSTACLE_POINT = (2.3, 0.0)  # lidar 기준 전방 2.3m
 def apply_transform(transform, point):
     # transform=(x, y, yaw)인 자식 프레임의 점을 부모 프레임으로 옮긴다.
     tx, ty, yaw = transform
-    #tx: 부모프레임 기준 자식프레임의 x위치
+    #tx, ty: 부모프레임 기준 자식프레임의 원점 위치
+    #실제 자식 좌표계의 원점은 부모 좌표계 기준으로 `(tx, ty)`에 위치
+    #px, py: 자식좌표계에서 표현한 점의 위치
     px, py = point
     cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
     return (tx + cos_yaw * px - sin_yaw * py,
@@ -546,21 +548,38 @@ ros2 run 패키지명 point_lookup \
 ---
 ## **실제 계산해 보면**
 
+예시)
+- 자식 좌표계 원점: 부모 기준 `(1, 2)`
+- 자식 좌표계의 회전: `90도`
+- 자식 좌표계에서 점의 위치: `(2, 0)`
+
 기본 설정값을 사용한다고 가정하자.
 
-| 항목          | 값          |
-| ----------- | ---------- |
-| 로봇 위치       | (1.0, 2.0) |
-| 로봇 방향       | 90도        |
-| LiDAR 장착 위치 | (0.3, 0.0) |
-| 장애물 위치      | (2.3, 0.0) |
+|항목|값|기준 좌표계|
+|---|---|---|
+|로봇 위치|(1.0, 2.0)|map 기준|
+|로봇 방향|90도|map 기준|
+|LiDAR 장착 위치|(0.3, 0.0)|로봇(`base_link`) 기준|
+|장애물 위치|(2.3, 0.0)|LiDAR(`lidar_link`) 기준|
+
+| 변환                     | 위치         | 의미              |
+| ---------------------- | ---------- | --------------- |
+| map → base_link        | (1.0, 2.0) | map 기준 로봇 원점    |
+| base_link → lidar_link | (0.3, 0.0) | 로봇 기준 LiDAR 원점  |
+| lidar_link → obstacle  | (2.3, 0.0) | LiDAR 기준 장애물 위치 |
 먼저 LiDAR의 map 기준 위치를 계산하면:
+- base_link(자식좌표계)원점: (1.0, 2.0)
+- 변환할 점=LiDAR장착 위치: (0.3, 0.0)
+- 회전각=90
 
 $$x=1.0+0.3\cos90^\circ-0.0\sin90^\circ=1.0$$
 
 $$y=2.0+0.3\sin90^\circ+0.0\cos90^\circ=2.3$$
 
 그다음 장애물 좌표를 변환하면:
+- map기준으로변환된 lidar_link 원점: (1.0, 2.3)
+- 변환할 점=장애물 위치: (2.3, 0.0)
+- 회전각=90+0
 
 $$x=1.0+2.3\cos90^\circ-0.0\sin90^\circ=1.0$$
 
@@ -568,6 +587,8 @@ $$y=2.3+2.3\sin90^\circ+0.0\cos90^\circ=4.6$$
 
 최종 결과
 
-$$\boxed{(x,y)=(1.0,\ 4.6)}$$---
+$$\boxed{(x,y)=(1.0,\ 4.6)}$$
+
+- ---
 전체 흐름
 ![[스크린샷 2026-12-22 오후 7.48.36.png]]
