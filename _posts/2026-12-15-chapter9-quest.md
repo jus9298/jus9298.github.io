@@ -511,6 +511,7 @@ ROS 2 Jazzy 자체와 기본 제공 패키지가 설치된 위치
 - ~/ch09_basic_ws: 그 환경을 이용해서 내가 개발하는 프로젝트 공간
 2. 첫 번째 source 명령어
 source /opt/ros/jazzy/setup.bash
+jazzy를 터미널에 적용
 
 
 이 명령은 ROS 2 Jazzy의 기본 환경을 현재 터미널에 불러오는 거야.
